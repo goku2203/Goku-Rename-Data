@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: ultrafilesorebot-v23-pro
+    env: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python3 bot.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: PORT
+        value: 8080
