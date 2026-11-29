@@ -1,99 +1,90 @@
-# UltraFileStoreBot v2.3 Pro — Customizable Text & Button Script
-# Edit any message or button label here easily! HTML tags supported.
+class script(object):
+    # part of text configuration
+    START_TXT = """<b>{}...</b>
 
+<blockquote><b><i>Welcome to the Advanced Rename Bot! 🚀</i></b></blockquote>
 
-class Script:
-    START_TXT = (
-        "👋 <b>Hello {mention}!</b>\n\n"
-        "⚡ I am an <b>Ultra-Fast File Store Bot</b>.\n"
-        "Click any file link to receive your files instantly!"
-    )
+<blockquote><b>What I can do:</b>
+• <b>Auto & Manual Rename</b> files 📁
+• <b>Custom Thumbnails</b> & <b>Captions</b> 🖼️
+• <b>Video ↔️ File</b> converter 🔄
+• <b>Prefix, Suffix & Auto Format</b> ✨</blockquote>
 
-    ABOUT_TXT = (
-        "ℹ️ <b>About This Bot</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "🤖 <b>Bot:</b> @{bot_username}\n"
-        "⚡ <b>Version:</b> <code>v2.3 Pro</code>\n"
-        "🚀 <b>Server:</b> <code>High-Speed Cloud</code>\n"
-        "💻 <b>Language:</b> <code>Python 3</code>\n"
-        "🛡️ <b>Status:</b> <code>Online 24x7</code>"
-    )
+<blockquote><i>Created By: <b>@Goku_Stark 💖</i></b></blockquote>"""
 
-    HELP_TXT = (
-        "📚 <b>How to Use This Bot</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "1️⃣ Click any shared file or batch link.\n"
-        "2️⃣ Join required channel(s) if prompted.\n"
-        "3️⃣ Forward received files to <b>Saved Messages</b> before auto-delete!"
-    )
+    ABOUT_TXT = """<b>🤖 MY NAME : {0}
+💻 Dᴇᴠᴇʟᴏᴘᴇʀ : <a href="https://t.me/Goku_Stark">Goku Stark</a>
+📚 Lɪʙʀᴀʀʏ : <a href="https://github.com/pyrogram">Pyrogram</a>
+✏️ Lᴀɴɢᴜᴀɢᴇ : <a href="https://www.python.org/">Python 3</a>
+💾 Dᴀᴛᴀʙᴀsᴇ : <a href="https://cloud.mongodb.com/">MongoDB</a>
+👑 Oᴡɴᴇʀ : <a href="https://t.me/Goku_Stark">Goku Stark</a></b>"""
 
-    ADMIN_TXT = (
-        "👨‍💻 <b>Admin &amp; Support</b>\n"
-        "━━━━━━━━━━━━━━━━━━━━\n"
-        "Need help, VIP Pro access, or facing any issue?\n"
-        "Contact the Bot Owner directly!"
-    )
+    HELP_TXT = """
+✏️ <b><u>Hᴏᴡ Tᴏ Rᴇɴᴀᴍᴇ A Fɪʟᴇ</u></b>
+<b>•</b> Sᴇɴᴅ ᴀɴʏ ғɪʟᴇ, ᴇɴᴛᴇʀ ᴀ ɴᴇᴡ ғɪʟᴇ ɴᴀᴍᴇ, ᴀɴᴅ sᴇʟᴇᴄᴛ ᴛʜᴇ ғᴏʀᴍᴀᴛ: **Document, Video, or Audio**."""
+    
+    THUMBNAIL = """
+🌌 <b><u>Hᴏᴡ Tᴏ Sᴇᴛ Tʜᴜᴍʙɴɪʟᴇ</u></b>
 
-    FORCE_SUB_TXT = (
-        "🔒 <b>Access Restricted!</b>\n\n"
-        "Please join / request our required channel(s) below to unlock your files, "
-        "then tap <b>🔄 Try Again</b>."
-    )
+<b>•></b> Sᴇɴᴅ Aɴy Pʜᴏᴛᴏ Tᴏ Aᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟy Sᴇᴛ Tʜᴜᴍʙɴɪʟᴇ.
+<b>•></b> /del_thumb Uꜱᴇ Tʜɪꜱ Cᴏᴍᴍᴀɴᴅ Tᴏ Dᴇʟᴇᴛᴇ Yᴏᴜʀ Oʟᴅ Tʜᴜᴍʙɴɪʟᴇ.
+<b>•></b> /view_thumb Uꜱᴇ Tʜɪꜱ Cᴏᴍᴍᴀɴᴅ Tᴏ Vɪᴇᴡ Yᴏᴜʀ Cᴜʀʀᴇɴᴛ Tʜᴜᴍʙɴɪʟᴇ.
+"""
 
-    AUTO_DELETE_MSG_TXT = (
-        "⏳ <b>Important Notice:</b>\n"
-        "These file(s) will be automatically deleted in <b>{time}</b>.\n"
-        "📌 <i>Forward them to your Saved Messages now!</i>"
-    )
+    CAPTION= """
+📑 <b><u>Hᴏᴡ Tᴏ Sᴇᴛ Cᴜꜱᴛᴏᴍ Cᴀᴩᴛɪᴏɴ</u></b>
 
-    AFTER_DELETE_MSG_TXT = (
-        "🗑️ <b>Files Deleted!</b>\n\n"
-        "Your files were removed automatically. Click below to get them again."
-    )
+<b>•></b> /set_caption - Uꜱᴇ Tʜɪꜱ Cᴏᴍᴍᴀɴᴅ Tᴏ Sᴇᴛ ᴀ Cᴜꜱᴛᴏᴍ Cᴀᴩᴛɪᴏɴ
+<b>•></b> /see_caption - Uꜱᴇ Tʜɪꜱ Cᴏᴍᴍᴀɴᴅ Tᴏ Vɪᴇᴡ Yᴏᴜʀ Cᴜꜱᴛᴏᴍ Cᴀᴩᴛɪᴏɴ
+<b>•></b> /del_caption - Uꜱᴇ Tʜɪꜱ Cᴏᴍᴍᴀɴᴅ Tᴏ Dᴇʟᴇᴛᴇ Yᴏᴜʀ Cᴜꜱᴛᴏᴍ Cᴀᴩᴛɪᴏɴ
 
-    CUSTOM_CAPTION_TXT = (
-        "📁 <b>{filename}</b>\n"
-        "💾 <b>Size:</b> <code>{filesize}</code>"
-    )
+Exᴀᴍᴩʟᴇ:-/n
+/set_caption 📕 Fɪʟᴇ Nᴀᴍᴇ: {filename}
+💾 Sɪᴢᴇ: {filesize}
+⏰ Dᴜʀᴀᴛɪᴏɴ: {duration}`
+"""
 
-    CANCEL_MSG_TXT = "🚫 <b>Active action cancelled.</b>"
+    STATUS_TXT = """<b>⚡ <u>𝐁𝐎𝐓 & 𝐑𝐄𝐍𝐃𝐄𝐑 𝐒𝐘𝐒𝐓𝐄𝐌 𝐒𝐓𝐀𝐓𝐔𝐒</u> ⚡</b>
 
-    MAINTENANCE_MSG_TXT = (
-        "🔧 <b>Bot is currently under quick maintenance.</b>\n"
-        "Please try again in a few minutes!"
-    )
+<blockquote><b>🌐 <i>Render Free Plan Info:</i></b>
+• <b>Render Status:</b> <code>Online [STABLE] 🟢</code>
+• <b>Web Port:</b> <code>{port}</code> | <b>Ping:</b> <code>{ping} ms</code>
+• <b>Bot Uptime:</b> <code>{uptime}</code>
+• <b>Task Queue:</b> <code>{queue_status}</code></blockquote>
 
-    VERIFY_REQ_TXT = (
-        "🔐 <b>Verification Required!</b>\n\n"
-        "Complete a quick 1-step verification to unlock "
-        "<b>unlimited fast downloads for {expire}</b>!"
-    )
+<blockquote><b>🧠 <i>Container RAM & CPU (Render):</i></b>
+• <b>Container RAM:</b> <code>{ram_used} / {ram_total} ({ram_usage}%)</code>
+• <b>Bot + FFmpeg RAM:</b> <code>{bot_ram}</code>
+• <b>CPU Load:</b> <code>{cpu_usage}%</code></blockquote>
 
-    VERIFY_PER_LINK_REQ_TXT = (
-        "🔐 <b>Quick Link Verification!</b>\n\n"
-        "Tap the button below to verify and unlock this file/batch instantly!"
-    )
+<blockquote><b>💾 <i>Storage & Temp Files:</i></b>
+• <b>Temp Folder (Renames):</b> <code>{temp_size} ({temp_files} Files)</code>
+• <b>Server Disk Used:</b> <code>{used_disk} / {total_disk} ({disk_usage}%)</code>
+• <b>Server Disk Free:</b> <code>{free_disk}</code></blockquote>
 
-    VERIFY_SUCCESS_TXT = (
-        "✅ <b>Verification Successful!</b>\n"
-        "Unlimited fast access unlocked for <b>{expire}</b>."
-    )
+<blockquote><b>📡 <i>Network & Database:</i></b>
+• <b>Upload (Sent):</b> <code>{sent}</code> ⬆️ | <b>Download:</b> <code>{recv}</code> ⬇️
+• <b>Total Users:</b> <code>{total_users}</code> | <b>Banned:</b> <code>{banned_users}</code></blockquote>
 
-    VERIFY_PER_LINK_SUCCESS_TXT = (
-        "✅ <b>Verified!</b> Delivering your file(s) now..."
-    )
+<blockquote><i>👑 Powered By: <b>@Goku_Stark</b></i></blockquote>"""
+    
+    DEV_TXT = """<b><u>Dᴇᴠᴇʟᴏᴩᴇʀꜱ</b></u>
+    
+» 𝗦𝗢𝗨𝗥𝗖𝗘 𝗖𝗢𝗗𝗘 : <a href=https://t.me/Goku_Stark>Goku Stark</a>"""
 
-    BOT_STARTED_LOG_TXT = "✅ <b>Bot Started Successfully!</b>"
+    RKN_PROGRESS = """<b>\n\n🎬 **Output:▼**\n<blockquote><b>{5}</b></blockquote>\n\n📦 Sɪᴢᴇ: {1} / {2}\n 📊 Pʀᴏɢʀᴇss: {0}%\n ⚡ Sᴘᴇᴇᴅ: {3}/s\n ⏱️ Eᴛᴀ: {4}\n</b>"""
 
-    NEW_USER_LOG_TXT = (
-        "🆕 <b>New User Started Bot</b>\n"
-        "👤 {mention} (<code>{user_id}</code>)\n"
-        "🔖 Username: {username}"
-    )
+    # Custom Metadata & Tags
+    METADATA_TITLE = "@Goku_Stark"
+    CUSTOM_TAG = "@Goku_Stark"
 
-    BTN_MY_PLAN = "🪪 My Plan"
-    BTN_ABOUT = "ℹ️ About"
-    BTN_HELP = "📚 Help"
-    BTN_ADMIN = "👨‍💻 Admin"
-    BTN_BACK = "⬅️ Back"
-    BTN_CLOSE = "❌ Close"
+    # Force Sub Message
+    FORCE_SUB_TEXT = "**Sᴏʀʀy Dᴜᴅᴇ Yᴏᴜ'ʀᴇ Nᴏᴛ Jᴏɪɴᴇᴅ My Cʜᴀɴɴᴇʟ 😐. Sᴏ Pʟᴇᴀꜱᴇ Jᴏɪɴ Oᴜʀ Uᴩᴅᴀᴛᴇ Cʜᴀɴɴᴇʟ Tᴏ Cᴏɴᴛɪɴᴜᴇ**"
+    
+    # Manual Mode
+    FILE_INFO_TXT = """**Sᴇʟᴇᴄᴛ Tʜᴇ Oᴜᴛᴩᴜᴛ Fɪʟᴇ Tyᴩᴇ**\n\n**__ᴍᴇᴅɪᴀ ɪɴꜰᴏ:\n\n◈ ᴏʟᴅ ꜰɪʟᴇ ɴᴀᴍᴇ: `{}`\n\n◈ ᴇxᴛᴇɴꜱɪᴏɴ: `{}`\n◈ ꜰɪʟᴇ ꜱɪᴢᴇ: `{}`\n◈ ᴍɪᴍᴇ ᴛʏᴇᴩ: `{}`\n◈ ᴅᴄ ɪᴅ: `{}`....__**"""
+
+    MANUAL_RENAME_TXT = """**Sᴇʟᴇᴄᴛ Tʜᴇ Oᴜᴛᴩᴜᴛ Fɪʟᴇ Tyᴩᴇ**\n\n**__ᴍᴇᴅɪᴀ ɪɴꜰᴏ:\n\n◈ ᴏʟᴅ ꜰɪʟᴇ ɴᴀᴍᴇ: `{}`\n\n◈ ᴇxᴛᴇɴꜱɪᴏɴ: `{}`\n◈ ꜰɪʟᴇ ꜱɪᴢᴇ: `{}`\n◈ ᴍɪᴍᴇ ᴛʏᴇᴩ: `{}`\n◈ ᴅᴄ ɪᴅ: `{}`....__**"""
+
+    DUMP_SENT_TXT = "<b>✅ File sent to your Dump Channel!</b>"
+    UPLOAD_SUCCESS_TXT = "**Uploaded Successfully!...✅**"
