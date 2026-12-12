@@ -1,57 +1,60 @@
 # pyrogram imports
 from pyrogram import Client, filters
 from pyrogram.enums import MessageMediaType
-from pyrogram.errors import FloodWait
 from pyrogram.file_id import FileId
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ForceReply
 
-# hachoir imports
-from hachoir.metadata import extractMetadata
-from hachoir.parser import createParser
-from PIL import Image
-
+from helper.media import download_limit, format_caption, job_directory, prepare_media, safe_name, thumbnail
 # bots imports
-from helper.utils import progress_for_pyrogram, convert, humanbytes, add_prefix_suffix, remove_path, QueueSlot, QUEUE_CANCEL_MARKUP, run_cancellable, safe_delete, cleanup_files
+from helper.utils import progress_for_pyrogram, humanbytes, QueueSlot, QUEUE_CANCEL_MARKUP, run_cancellable, safe_delete
 from helper.database import goku_stark
 from config import Config
 from script import script
 from plugins.auto_rename import EnhancedAutoRenamer
-from plugins.post_forward import send_post_for_title, discard_post, confirm_post, announce_post, finish_post
+from plugins.post_forward import send_post_for_title, discard_post, confirm_post, announce_post, finish_post, auto_delete
 
 # extra imports
-from asyncio import sleep
-import os, time, asyncio
+import logging
+import os, time
 
 UPLOAD_TEXT = """Uploading Started...."""
 DOWNLOAD_TEXT = """Download Started..."""
 DUMP_STICKER_ID = "CAACAgUAAxkBAAFV0UBqycw4qxCyJ5mQX5vaagAByfx3bXAAAtcWAAKfJ8FVz-LGkVxoORY9BA"
 
-app = Client("4gb_FileRenameBot", api_id=Config.API_ID, api_hash=Config.API_HASH, session_string=Config.STRING_SESSION)
+app = (Client("4gb_FileRenameBot", api_id=Config.API_ID, api_hash=Config.API_HASH,
+              session_string=Config.STRING_SESSION, no_updates=True, workers=1)
+       if Config.STRING_SESSION else None)
+
+
+def source_name(media):
+    name = media.file_name or "File"
+    if "." not in name:
+        name += {"audio/mpeg": ".mp3", "video/mp4": ".mp4"}.get(media.mime_type, ".mkv")
+    return name
+
 
 @Client.on_message(filters.private & (filters.audio | filters.document | filters.video))
 async def rename_start(client, message):
     user_id  = message.from_user.id
     rkn_file = getattr(message, message.media.value)
-    if not Config.STRING_SESSION:
-        if rkn_file.file_size > 2000 * 1024 * 1024:
-            return await message.reply_text("Sᴏʀʀy Bʀᴏ Tʜɪꜱ Bᴏᴛ Iꜱ Dᴏᴇꜱɴ'ᴛ Sᴜᴩᴩᴏʀᴛ Uᴩʟᴏᴀᴅɪɴɢ Fɪʟᴇꜱ Bɪɢɢᴇʀ Tʜᴀɴ 2Gʙ+")
-   
-    filename = rkn_file.file_name
-    if not "." in filename:
-        if "." in filename:
-            extn = filename.rsplit('.', 1)[-1]
-        else:
-            extn = "mkv"
-        filename = filename + "." + extn
-        
+    if (rkn_file.file_size or 0) > Config.MAX_UPLOAD:
+        return await message.reply_text("File exceeds the configured Telegram upload limit.")
+    filename = source_name(rkn_file)
     filesize = humanbytes(rkn_file.file_size)
-    mime_type = rkn_file.mime_type
-    dcid = FileId.decode(rkn_file.file_id).dc_id
+    mime_type = rkn_file.mime_type or "application/octet-stream"
     extension_type = mime_type.split('/')[0]
     
-    upload_type = await goku_stark.get_upload_type(user_id)
-    rename_mode = await goku_stark.get_rename_mode(user_id)
+    settings = await goku_stark.get_user_data(user_id) or {}
+    upload_type = settings.get("upload_type")
+    rename_mode = settings.get("rename_mode", "auto")
     
+    dcid = "—"
+    if rename_mode != "auto" or not upload_type:
+        try:
+            dcid = FileId.decode(rkn_file.file_id).dc_id
+        except (ValueError, TypeError):
+            pass
+
     # Auto Mode Logic
     if rename_mode == "auto":
         if upload_type:
@@ -88,12 +91,14 @@ async def rename_start(client, message):
         reply_markup=ForceReply(True)
     )
 
-@Client.on_message(filters.private & filters.text & filters.reply)
+@Client.on_message(filters.private & filters.text & filters.reply & filters.regex(r"^(?!/|https?://)"))
 async def custom_rename_handler(client, message):
     prompt_msg = message.reply_to_message
     
-    if not prompt_msg.text or "Sᴇʟᴇᴄᴛ Tʜᴇ Oᴜᴛᴩᴜᴛ Fɪʟᴇ Tyᴩᴇ" not in prompt_msg.text:
-        return
+    if (not prompt_msg or not prompt_msg.text or not prompt_msg.from_user
+            or prompt_msg.from_user.id != client.me.id
+            or not prompt_msg.text.startswith("Reply with the new file name")):
+        message.continue_propagation()
     
     file_msg = prompt_msg.reply_to_message
     if not file_msg or not file_msg.media:
@@ -155,7 +160,7 @@ async def upload_files(bot, sender_id, upload_type, file_path, ph_path, caption,
                 thumb=ph_path,
                 duration=duration,
                 progress=progress_for_pyrogram,
-                progress_args=(UPLOAD_TEXT, rkn_processing, time.time()))
+                progress_args=(UPLOAD_TEXT, rkn_processing, time.time(), real_filename))
         
         elif upload_type == "audio":
             filw = await bot.send_audio(
@@ -166,18 +171,39 @@ async def upload_files(bot, sender_id, upload_type, file_path, ph_path, caption,
                 thumb=ph_path,
                 duration=duration,
                 progress=progress_for_pyrogram,
-                progress_args=(UPLOAD_TEXT, rkn_processing, time.time()))
+                progress_args=(UPLOAD_TEXT, rkn_processing, time.time(), real_filename))
         else:
             return None, f"Unknown upload type: {upload_type}"
         
+        if not filw:
+            return None, "Telegram did not confirm the upload."
         return filw, None
         
     except Exception as e:
         return None, str(e)
 
+async def deliver_file(bot, target, upload_type, path, thumb, caption, duration, msg):
+    args = (upload_type, path, thumb, caption, duration, msg)
+    if os.path.getsize(path) <= Config.BOT_UPLOAD_LIMIT:
+        return await upload_files(bot, target, *args)
+    if not app or not Config.LOG_CHANNEL:
+        return None, "Premium session and private log channel required."
+    staged, error = await upload_files(app, Config.LOG_CHANNEL, *args)
+    if error:
+        return None, error
+    try:
+        delivered = await bot.copy_message(target, staged.chat.id, staged.id)
+        return delivered, None if delivered else "Telegram copy failed."
+    finally:
+        try:
+            await bot.delete_messages(staged.chat.id, staged.id)
+        except Exception:
+            logging.warning("Unable to remove staged Premium upload")
+
+
 renamer = EnhancedAutoRenamer()
 
-async def _upload_doc_impl(bot, update, files, state=None):
+async def _upload_doc_impl(bot, update, state=None):
     """
     QUEUE: lock download -> poster -> upload -> confirm/discard MUZHUSA hold pannum.
     Appo 3 file / 3 link anuppinaalum ORE NERATHULA ORU file mattum process aagum:
@@ -186,43 +212,39 @@ async def _upload_doc_impl(bot, update, files, state=None):
     if state is None:
         state = {}
 
-    # Vera job run aagitu irundha "File Added to Queue 1/2/3.." nu kaattum,
-    # queue-la add aana udane user anuppina file message auto delete aagum.
-    # (Download-ku file_id/media object already memory-la irukku, so delete pannina problem illa)
     original = update.message.reply_to_message
     _oid = getattr(original, "id", None)
-    async with QueueSlot(update.message, "File", QUEUE_CANCEL_MARKUP, on_queued=lambda: safe_delete(original),
+    async with QueueSlot(update.message, "File", QUEUE_CANCEL_MARKUP,
                          order=(_oid, 0) if _oid else None):
         try:
-            await update.message.edit("`🔄 Processing Started...`")
+            await update.message.edit("`🔄 Processing Started...`", reply_markup=QUEUE_CANCEL_MARKUP)
         except Exception:
             pass
         ok = False
         try:
-            result = await _upload_doc_inner(bot, update, files, state)
+            with job_directory() as directory:
+                result = await _upload_doc_inner(bot, update, directory, state)
             ok = bool(result)
             return result
         finally:
             # lock release aagura MUNNADIYE post confirm / delete -> adutha file-ku correct state kidaikkum
-            await finish_post(bot, state, ok)
+            await finish_post(bot, state, ok or state.get("done"))
 
 
-async def _upload_doc_inner(bot, update, files, state):
+async def _upload_doc_inner(bot, update, directory, state):
     rkn_processing = update.message
     user_id = int(update.message.chat.id)
 
     file = update.message.reply_to_message
-    if not file:
+    if not file or not file.media:
         await rkn_processing.edit("Error: Original file message is missing or deleted! Please resend the file.")
         return False
     media = getattr(file, file.media.value)
     
     custom_name = getattr(update, "custom_name", None)
-    user_data = await goku_stark.get_user_data(user_id)
+    user_data = await goku_stark.get_user_data(user_id) or {}
     
-    raw_ext = ""
-    if media and getattr(media, "file_name", None) and "." in media.file_name:
-        raw_ext = media.file_name.rsplit(".", 1)[-1].strip()
+    raw_ext = source_name(media).rsplit(".", 1)[-1].strip()
     if not raw_ext:
         raw_ext = "mkv"
 
@@ -238,23 +260,23 @@ async def _upload_doc_inner(bot, update, files, state):
         post_title = renamer.extract_all_info(new_name).get('title')
     else:
         # --- NEW FEATURE: Filename la underlines irunthu box illana, Caption a check panra logic ---
-        source_name = media.file_name
+        input_name = source_name(media)
 
         if file.caption:
             # 1. Caption la 'File Name:' nu irukka nu check pannum
             if "File Name:" in file.caption:
                 for line in file.caption.split('\n'):
                     if "File Name:" in line:
-                        source_name = line.split("File Name:")[1].strip()
+                        input_name = line.split("File Name:")[1].strip()
                         break
             # 2. Illana, file_name la box illama, caption starting la box '[' iruntha athai eduthukkum
-            elif not media.file_name.strip().startswith("["):
+            elif not input_name.strip().startswith("["):
                 first_line = file.caption.split('\n')[0].strip()
                 if first_line.startswith("["):
-                    source_name = first_line
+                    input_name = first_line
 
         # Ippo pudhu source_name a vechu info extract pannum (Toons box automatic a remove aagidum)
-        info = renamer.extract_all_info(source_name)
+        info = renamer.extract_all_info(input_name)
         
         # Caption-la irunthu Season, Quality, extra details thedi yedukkum logic
         if file.caption:
@@ -356,206 +378,83 @@ async def _upload_doc_inner(bot, update, files, state):
         if tpl_filename:
             new_filename = tpl_filename
 
-    print(f"[RENAME-DEBUG] raw={media.file_name!r} -> new={new_filename!r}", flush=True)
-    
-    file_path = f"Renames/{new_filename}"
-    files.append(file_path)
-    
-    await rkn_processing.edit("`Try To Download....`")
-    try:
-        dl_path = await bot.download_media(message=file, file_name=file_path, progress=progress_for_pyrogram, progress_args=("**📥 Download Started...**", rkn_processing, time.time(), new_filename))
-                        
-    except Exception as e:     
-        await rkn_processing.edit(f"Download Error: {e}")
+    new_filename = safe_name(new_filename)
+    final_file_path = os.path.join(directory, new_filename)
+    if (media.file_size or 0) > download_limit(directory):
+        await rkn_processing.edit("File exceeds upload limit or available disk space.")
         return False
-        
     try:
-        await file.delete()
-    except:
-        pass
-    
-    await rkn_processing.edit("`Adding Metadata...`")
-    out_path = f"Renames/meta_{new_filename}"
-    files.append(out_path)
-    
-    custom_metadata_title = script.METADATA_TITLE
-    import shlex
-    file_title = shlex.quote(new_filename)   # General + Video stream title = output filename
-    audio_lang = user_data.get('audio_lang', None)
-    
-    # User set panna audio-ah default ah maathum code
-    audio_cmd = ""
-    if audio_lang:
-        import json
-        # FFprobe vechu exact stream index kandupudikkum logic
-        probe_cmd = f'ffprobe -v quiet -print_format json -show_streams -select_streams a "{file_path}"'
-        try:
-            probe_proc = await asyncio.create_subprocess_shell(probe_cmd, stdout=asyncio.subprocess.PIPE)
-            stdout, _ = await probe_proc.communicate()
-            probe_data = json.loads(stdout)
-            for stream in probe_data.get("streams", []):
-                tags = stream.get("tags", {})
-                lang = tags.get("language", "").lower()
-                if not lang:
-                    lang = tags.get("LANGUAGE", "").lower()
-                if lang == audio_lang.lower():
-                    stream_index = stream.get("index")
-                    audio_cmd = f'-disposition:a 0 -disposition:{stream_index} default '
-                    break
-        except Exception as e:
-            print(f"FFprobe error: {e}")
-        
-        # Kandupudikka mudila na pazhaiya method backup
-        if not audio_cmd:
-            audio_cmd = f'-disposition:a 0 -disposition:a:m:language:{audio_lang} default '
-    
-    cmd = f'ffmpeg -y -i "{file_path}" -c copy -map 0 {audio_cmd}-metadata title={file_title} -metadata author="{custom_metadata_title}" -metadata encoder="{custom_metadata_title}" -metadata uploader="{custom_metadata_title}" -metadata website="{custom_metadata_title}" -metadata artist="{custom_metadata_title}" -metadata notes="{custom_metadata_title}" -metadata:s:v title={file_title} -metadata:s:v encoder="{custom_metadata_title}" -metadata:s:a title="{custom_metadata_title}" -metadata:s:a encoder="{custom_metadata_title}" -metadata:s:s title="{custom_metadata_title}" -metadata:s:s encoder="{custom_metadata_title}" "{out_path}"'
-    
-    proc = await asyncio.create_subprocess_shell(cmd)
+        downloaded = await bot.download_media(
+            message=file, file_name=final_file_path, progress=progress_for_pyrogram,
+            progress_args=("**📥 Download Started...**", rkn_processing, time.time(), new_filename)
+        )
+    except Exception:
+        downloaded = None
+    if (not downloaded or not os.path.isfile(final_file_path)
+            or not os.path.getsize(final_file_path)
+            or (media.file_size and os.path.getsize(final_file_path) != media.file_size)):
+        await rkn_processing.edit("Download incomplete. Please retry.")
+        return False
+
+    await rkn_processing.edit("`Adding Metadata...`", reply_markup=QUEUE_CANCEL_MARKUP)
+    duration = await prepare_media(final_file_path, user_data.get("audio_lang"))
     try:
-        await proc.communicate()
-    except asyncio.CancelledError:
-        # Cancel pannina ffmpeg-um nikkanum
-        try:
-            proc.kill()
-        except Exception:
-            pass
-        raise
-    
-    final_file_path = file_path
-    if os.path.exists(out_path):
-        os.remove(file_path)
-        final_clean_path = f"Renames/{new_filename}"
-        files.append(final_clean_path)
-        os.rename(out_path, final_clean_path)
-        final_file_path = final_clean_path
-
-    await rkn_processing.edit("`Try To Uploading....`")        
-    duration = 0
-    try:
-        parser = createParser(final_file_path)
-        metadata = extractMetadata(parser)
-        if metadata and metadata.has("duration"):
-            duration = metadata.get('duration').seconds
-        if parser:
-            parser.close()
-    except Exception as e:
-        print(f"Error extracting metadata: {e}")
-        pass
-        
-    ph_path = None
-    c_caption = user_data.get('caption', None)
-    c_thumb = user_data.get('file_id', None)
-
-    if c_caption:
-        try:
-            caption = c_caption.format(filename=final_caption_name, filesize=humanbytes(media.file_size), duration=convert(duration))
-        except Exception as e:             
-            await rkn_processing.edit(text=f"Yᴏᴜʀ Cᴀᴩᴛɪᴏɴ Eʀʀᴏʀ Exᴄᴇᴩᴛ Kᴇyᴡᴏʀᴅ Aʀɢᴜᴍᴇɴᴛ ●> ({e})")             
-            return False
-    else:
-        caption = f"**{final_caption_name}**"
- 
-    if (media.thumbs or c_thumb):
-        try:
-            if c_thumb:
-                ph_path = await bot.download_media(c_thumb) 
-            else:
-                ph_path = await bot.download_media(media.thumbs[0].file_id)
-            
-            if ph_path and os.path.exists(ph_path):
-                Image.open(ph_path).convert("RGB").save(ph_path)
-                img = Image.open(ph_path)
-                img.resize((320, 320))
-                img.save(ph_path, "JPEG")
-        except Exception as e:
-            print(f"Error processing thumbnail: {e}")
-            ph_path = None
-
-    if ph_path:
-        files.append(ph_path)
+        caption = format_caption(user_data.get("caption"), final_caption_name,
+                                 os.path.getsize(final_file_path), duration)
+    except ValueError as exc:
+        await rkn_processing.edit(f"Invalid caption. Update /set_caption. {exc}")
+        return False
+    c_thumb = user_data.get("file_id")
+    thumb_id = c_thumb or (media.thumbs[0].file_id if media.thumbs else None)
+    ph_path = await thumbnail(bot, thumb_id, directory)
 
     upload_type = update.data.split("#")[1]
     
-    dump_id = await goku_stark.get_dump(user_id)
-    dump_status = await goku_stark.get_dump_status(user_id)
+    dump_id = user_data.get("dump_id")
+    dump_status = user_data.get("dump_status")
 
     # --- POST FORWARD: upload start aagum pothu, file-ku MUNNADI title post-a dump-ku anuppum ---
     post_target = int(dump_id) if (dump_id and dump_status) else update.message.chat.id
-    posted, post_note = await send_post_for_title(bot, post_title, post_target, user_id)
+    posted, post_note = await send_post_for_title(bot, post_title, post_target, user_id, user_data)
     state['post'] = posted
     await announce_post(bot, update.message.chat.id, post_title, posted, post_note)   # bot chat-la 10s notice
 
-    if media.file_size > 2000 * 1024 * 1024:
-        filw, error = await upload_files(
-            app, Config.LOG_CHANNEL, upload_type, final_file_path, 
-            ph_path, caption, duration, rkn_processing
-        )
-        if error:
-            await remove_path(ph_path, final_file_path, dl_path)
-            await rkn_processing.edit(f"Upload Error: {error}")
-            return False
-            
-        from_chat = filw.chat.id
-        mg_id = filw.id
-        await asyncio.sleep(2)
-        
-        if dump_id and dump_status:
-            success_msg = await bot.copy_message(int(dump_id), from_chat, mg_id)
-            try:
-                await bot.send_sticker(chat_id=int(dump_id), sticker=DUMP_STICKER_ID)
-            except:
-                pass
-        else:
-            success_msg = await bot.copy_message(update.from_user.id, from_chat, mg_id)
-            
-        await bot.delete_messages(from_chat, mg_id)
-        
-    else:
-        target_chat = int(dump_id) if (dump_id and dump_status) else update.message.chat.id
-        filw, error = await upload_files(
-            bot, target_chat, upload_type, final_file_path, 
-            ph_path, caption, duration, rkn_processing
-        )
-        if error:
-            await remove_path(ph_path, final_file_path, dl_path)
-            await rkn_processing.edit(f"Upload Error: {error}")
-            return False
-        success_msg = filw
-        if dump_id and dump_status:
-            try:
-                await bot.send_sticker(chat_id=int(dump_id), sticker=DUMP_STICKER_ID)
-            except:
-                pass
+    _, error = await deliver_file(
+        bot, post_target, upload_type, final_file_path, ph_path, caption, duration, rkn_processing
+    )
+    if error:
+        await rkn_processing.edit(f"Upload Error: {error}")
+        return False
 
-    await remove_path(ph_path, final_file_path, dl_path)
-    
-    # Message update with 5 seconds auto-delete
+    state["done"] = True
     if dump_id and dump_status:
-        await rkn_processing.edit(script.DUMP_SENT_TXT)
-    else:
-        await rkn_processing.edit(script.UPLOAD_SUCCESS_TXT)
-        
-    await asyncio.sleep(5)
+        try:
+            await bot.send_sticker(chat_id=post_target, sticker=DUMP_STICKER_ID)
+        except Exception:
+            pass
+    await safe_delete(file)
     try:
-        await rkn_processing.delete()
-    except:
+        await rkn_processing.edit(script.DUMP_SENT_TXT if dump_id and dump_status else script.UPLOAD_SUCCESS_TXT)
+    except Exception:
         pass
-        
+    auto_delete(rkn_processing, delay=5)
     return True
+
 
 async def upload_doc(bot, update):
     """Cancel-support wrapper: Cancel click -> download/upload stop, temp files delete, message close."""
     msg = update.message
-    original = msg.reply_to_message
-    files = []
     cancelled = False
     result = None
     state = {}
     try:
-        result, cancelled = await run_cancellable(msg, _upload_doc_impl(bot, update, files, state))
+        result, cancelled = await run_cancellable(msg, _upload_doc_impl(bot, update, state))
+    except Exception:
+        logging.exception("File job failed")
+        if not state.get("done"):
+            await msg.edit("Could not finish processing. Please try again.")
+        return False
     finally:
-        cleanup_files(*files)
         # Upload cancel / fail aana forward pannina post-a dump-la irunthu eduthidum
         if state.get('post'):
             if cancelled or not result:
@@ -566,10 +465,9 @@ async def upload_doc(bot, update):
     if cancelled:
         try:
             await msg.edit("❌ **Process Cancelled.**")
-            await asyncio.sleep(3)
+            auto_delete(msg, delay=3)
         except Exception:
             pass
-        await safe_delete(msg, original)
         return False
     return result
 
@@ -664,62 +562,32 @@ async def rename_mode_callback(client, callback_query):
 async def set_prefix_cmd(client, message):
     if len(message.command) == 1:
         msg = await message.reply_text("**Example:** `/set_prefix @Goku_Stark`")
-        await asyncio.sleep(5)
-        try:
-            await message.delete()
-            await msg.delete()
-        except:
-            pass
+        auto_delete(message, msg, delay=5)
         return
     prefix = message.text.split(" ", 1)[1]
     await goku_stark.set_prefix(message.from_user.id, prefix)
     msg = await message.reply_text(f"✅ Prefix set to: `{prefix}`")
-    await asyncio.sleep(5)
-    try:
-        await message.delete()
-        await msg.delete()
-    except:
-        pass
+    auto_delete(message, msg, delay=5)
 
 @Client.on_message(filters.private & filters.command("del_prefix"))
 async def del_prefix_cmd(client, message):
     await goku_stark.set_prefix(message.from_user.id, None)
     msg = await message.reply_text("❌ Prefix deleted.")
-    await asyncio.sleep(5)
-    try:
-        await message.delete()
-        await msg.delete()
-    except:
-        pass
+    auto_delete(message, msg, delay=5)
 
 @Client.on_message(filters.private & filters.command("set_suffix"))
 async def set_suffix_cmd(client, message):
     if len(message.command) == 1:
         msg = await message.reply_text("**Example:** `/set_suffix @Goku_Stark`")
-        await asyncio.sleep(5)
-        try:
-            await message.delete()
-            await msg.delete()
-        except:
-            pass
+        auto_delete(message, msg, delay=5)
         return
     suffix = message.text.split(" ", 1)[1]
     await goku_stark.set_suffix(message.from_user.id, suffix)
     msg = await message.reply_text(f"✅ Suffix set to: `{suffix}`")
-    await asyncio.sleep(5)
-    try:
-        await message.delete()
-        await msg.delete()
-    except:
-        pass
+    auto_delete(message, msg, delay=5)
 
 @Client.on_message(filters.private & filters.command("del_suffix"))
 async def del_suffix_cmd(client, message):
     await goku_stark.set_suffix(message.from_user.id, None)
     msg = await message.reply_text("❌ Suffix deleted.")
-    await asyncio.sleep(5)
-    try:
-        await message.delete()
-        await msg.delete()
-    except:
-        pass
+    auto_delete(message, msg, delay=5)

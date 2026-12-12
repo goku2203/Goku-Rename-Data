@@ -1,4 +1,4 @@
-import math, time, re, datetime, pytz, os, asyncio
+import time, re, datetime, pytz, os, asyncio
 from config import Config
 
 # Queue Lock for One-by-One processing
@@ -8,62 +8,39 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 
 async def progress_for_pyrogram(current, total, ud_type, message, start, file_name=None):
-    now = time.time()
-    diff = now - start
-    cancel_markup = InlineKeyboardMarkup([[InlineKeyboardButton("✖️ 𝙲𝙰𝙽𝙲𝙴𝙻 ✖️", callback_data="cancel_task")]])
-
-    # Total size theriyala (content-length illa) na downloaded size mattum kaattum
+    if current <= 0:
+        return
+    now = time.monotonic()
+    key = (ud_type, start)
+    last_key, last_edit = getattr(message, "_progress_state", (None, 0))
+    if last_key == key and now - last_edit < 5 and current != total:
+        return
+    message._progress_state = (key, now)
     if not total:
-        if diff > 0 and round(diff % 5.00) == 0:
-            try:
-                await message.edit(
-                    text=f"{ud_type}\n\n**Downloaded:** {humanbytes(current)}\n{file_name or ''}",
-                    reply_markup=cancel_markup
-                )
-            except:
-                pass
-        return
-
-    if diff <= 0 or current <= 0:
-        return
-
-    if round(diff % 5.00) == 0 or current == total:
-        percentage = current * 100 / total
-        speed = current / diff
-        elapsed_time = round(diff) * 1000
-        time_to_completion = round((total - current) / speed) * 1000
-        estimated_total_time = elapsed_time + time_to_completion
-
-        elapsed_time = TimeFormatter(milliseconds=elapsed_time)
-        estimated_total_time = TimeFormatter(milliseconds=estimated_total_time)
-
-        progress = "{0}{1}".format(
-            ''.join(["▣" for i in range(math.floor(percentage / 5))]),
-            ''.join(["▢" for i in range(20 - math.floor(percentage / 5))])
+        text = f"{ud_type}\n\n**Downloaded:** {humanbytes(current)}\n{file_name or ''}"
+    else:
+        percentage = min(100, current * 100 / total)
+        speed = current / max(time.time() - start, 0.001)
+        eta = max(0, round((total - current) / speed)) * 1000
+        filled = int(percentage / 5)
+        bar = "▣" * filled + "▢" * (20 - filled)
+        text = f"{ud_type}\n\n" + bar + script.RKN_PROGRESS.format(
+            round(percentage, 2), humanbytes(current), humanbytes(total),
+            humanbytes(speed), TimeFormatter(eta) or "0 s", file_name or ""
         )
-        tmp = progress + script.RKN_PROGRESS.format(
-            round(percentage, 2),
-            humanbytes(current),
-            humanbytes(total),
-            humanbytes(speed),
-            estimated_total_time if estimated_total_time != '' else "0 s",
-            file_name if file_name else ""
-        )
-        try:
-            await message.edit(
-                text=f"{ud_type}\n\n{tmp}",
-                reply_markup=cancel_markup
-            )
-        except:
-            pass
+    try:
+        await message.edit(text=text, reply_markup=QUEUE_CANCEL_MARKUP)
+    except Exception:
+        pass
+
 
 def humanbytes(size):    
     if not size:
-        return ""
+        return "0 B"
     power = 2**10
     n = 0
-    Dic_powerN = {0: ' ', 1: 'K', 2: 'M', 3: 'G', 4: 'T'}
-    while size > power:
+    Dic_powerN = {0: '', 1: 'K', 2: 'M', 3: 'G', 4: 'T'}
+    while size >= power and n < 4:
         size /= power
         n += 1
     return str(round(size, 2)) + " " + Dic_powerN[n] + 'ʙ'
@@ -81,7 +58,6 @@ def TimeFormatter(milliseconds: int) -> str:
     return tmp[:-2] 
 
 def convert(seconds):
-    seconds = seconds % (24 * 3600)
     hour = seconds // 3600
     seconds %= 3600
     minutes = seconds // 60
@@ -98,7 +74,7 @@ async def send_log(b, u):
             f"Uɴ: @{u.username}\n\n"
             f"Dᴀᴛᴇ: {curr.strftime('%d %B, %Y')}\n"
             f"Tɪᴍᴇ: {curr.strftime('%I:%M:%S %p')}\n\n"
-            f"By: {b.mention}"
+            f"By: {b.me.mention}"
         )
         await b.send_message(Config.LOG_CHANNEL, log_message)
 
@@ -190,6 +166,14 @@ async def run_cancellable(progress_msg, coro):
     Return: (result, cancelled_flag)
     """
     key = task_key(progress_msg)
+    if key in ACTIVE_TASKS:
+        coro.close()
+        return None, False
+    # Leave dispatchers available for cancel buttons and settings.
+    if len(ACTIVE_TASKS) >= 24:
+        coro.close()
+        await progress_msg.edit("Queue full. Please resend once a job finishes.")
+        return None, False
     task = asyncio.ensure_future(coro)
     ACTIVE_TASKS[key] = task
     try:
@@ -261,8 +245,8 @@ async def _refresh_queue_numbers():
     async with _refresh_lock:
         _prune_waiting()                                  # ghost entries irundha first clean pannum
         last, sample = {}, {}
-        for i, slot in enumerate(list(QUEUE_WAITING)):
-            last[slot.chat_id] = i + 1                     # run aagura job count illa: waiting-la 1st = Queue 1, 2nd = Queue 2
+        for slot in list(QUEUE_WAITING):
+            last[slot.chat_id] = last.get(slot.chat_id, 0) + 1                     # run aagura job count illa: waiting-la 1st = Queue 1, 2nd = Queue 2
             sample.setdefault(slot.chat_id, slot)
 
         for chat_id, n in last.items():
@@ -301,6 +285,11 @@ def _kick_refresh():
     t.add_done_callback(_bg_tasks.discard)
 
 
+def _wake_next():
+    if QUEUE_WAITING and not _queue_state["busy"]:
+        QUEUE_WAITING[0].turn.set()
+
+
 class QueueSlot:
     """
     async with QueueSlot(msg, "Link", markup, on_queued=..., order=(msg_id, idx), registered=event):
@@ -318,6 +307,7 @@ class QueueSlot:
         self.chat_id = msg.chat.id
         self.order = order if order is not None else (float("inf"), 0)
         self.registered = registered
+        self.turn = asyncio.Event()
         self.waiting = False
         self._msg_deleted = False   # waiting-la irukkum pothu namma thani message delete pannitom
 
@@ -325,10 +315,11 @@ class QueueSlot:
         # anuppina order-padi sorted-a insert pannum; same order na pinnadi
         idx = len(QUEUE_WAITING)
         for i, other in enumerate(QUEUE_WAITING):
-            if other.order > self.order:
+            if other.chat_id == self.chat_id and other.order > self.order:
                 idx = i
                 break
         QUEUE_WAITING.insert(idx, self)
+        _wake_next()
 
     async def _show_turn(self):
         """
@@ -374,17 +365,22 @@ class QueueSlot:
                 # intha idaila cancel aanaalum list-la ghost nikkaadhu
                 if self in QUEUE_WAITING:
                     QUEUE_WAITING.remove(self)
+                _wake_next()
                 _kick_refresh()
                 raise
             _kick_refresh()
         elif self.registered is not None:
             self.registered.set()
         try:
+            while self.waiting and (_queue_state["busy"] or QUEUE_WAITING[0] is not self):
+                self.turn.clear()
+                await self.turn.wait()
             await file_queue_lock.acquire()
         except BaseException:
             # queue-la irukkum pothe cancel -> list-la irunthu remove, matha numbers update
             if self in QUEUE_WAITING:
                 QUEUE_WAITING.remove(self)
+            _wake_next()
             _kick_refresh()
             raise
         if self in QUEUE_WAITING:
@@ -396,11 +392,13 @@ class QueueSlot:
         except BaseException:
             _queue_state["busy"] = False
             file_queue_lock.release()
+            _wake_next()
             raise
         return self
 
     async def __aexit__(self, exc_type, exc, tb):
         _queue_state["busy"] = False
         file_queue_lock.release()
+        _wake_next()
         _kick_refresh()                          # waiting yaarum illa-na queue message delete aagum
         return False

@@ -1,11 +1,18 @@
 services:
   - type: web
-    name: ultrafilesorebot-v23-pro
-    env: python
-    buildCommand: pip install -r requirements.txt
-    startCommand: python3 bot.py
+    name: goku-rename-bot
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.11.11
-      - key: PORT
-        value: 8080
+      - key: API_ID
+        sync: false
+      - key: API_HASH
+        sync: false
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN
+        sync: false
+      - key: DB_URL
+        sync: false

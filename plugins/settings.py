@@ -13,13 +13,14 @@ async def back_to_settings_cb(client, query: CallbackQuery):
     await send_settings_menu(query.from_user.id, query.message, is_query=True)
 
 async def send_settings_menu(user_id, message, is_query=False):
-    current_audio = await goku_stark.get_audio_lang(user_id)
+    user = await goku_stark.get_user_data(user_id) or {}
+    current_audio = user.get('audio_lang')
     lang_names = {"tam": "Tamil", "tel": "Telugu", "hin": "Hindi", "eng": "English", "mal": "Malayalam"}
     audio_status = lang_names.get(current_audio, "Default (Off)") if current_audio else "Default (Off)"
 
-    autopost_on = await goku_stark.get_autopost(user_id)
+    autopost_on = user.get('autopost', True)
     autopost_txt = "ON 🟢" if autopost_on else "OFF 🔴"
-    mode_txt = "Once per Series" if await goku_stark.get_post_mode(user_id) == "once" else "Every File"
+    mode_txt = "Once per Series" if user.get('post_mode') == "once" else "Every File"
 
     buttons = [
         [InlineKeyboardButton("⚙️ Audio Settings", callback_data="audio_settings_menu")],
@@ -35,7 +36,7 @@ async def send_settings_menu(user_id, message, is_query=False):
     admin_text = ""
     if user_id in Config.ADMIN:
         buttons[-1].append(InlineKeyboardButton("🗑️ Dump", callback_data="dump_settings_menu"))
-        dump_status = await goku_stark.get_dump_status(user_id)
+        dump_status = user.get('dump_status', False)
         dump_txt = "ON 🟢" if dump_status else "OFF 🔴"
         admin_text = f"\n**Dump Status:** `{dump_txt}`"
         buttons.append([InlineKeyboardButton("📡 Post Channel", callback_data="post_channel_menu")])

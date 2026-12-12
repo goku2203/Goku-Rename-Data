@@ -17,6 +17,7 @@ POST CHANNEL SET PANNA (permanent, DB-la save aagum, bot-la irunthe maathikalam)
   Bot-a antha channel-la ADMIN-a add pannanum.
 """
 import os, re, asyncio, unicodedata
+from pymongo import UpdateOne
 from pyrogram import Client, filters
 from pyrogram.errors import FloodWait
 from helper.database import goku_stark
@@ -38,7 +39,7 @@ POSTER_MISSING_TXT = "<b>⚠️ Dump poster missing</b>"  # name illa / poster k
 NOTICE_DELETE_SECS = 10                         # ippo antha message ethana second-la auto delete aagum
 # =====================================================================
 
-DEFAULT_POST_CHANNEL_ID = int(os.environ.get("POST_CHANNEL_ID", DEFAULT_POST_CHANNEL_ID))
+DEFAULT_POST_CHANNEL_ID = int(os.environ.get("POST_CHANNEL_ID") or DEFAULT_POST_CHANNEL_ID)
 
 _idx = goku_stark.db["post_index"]   # {_id: message_id, norm, first}
 _meta = goku_stark.db["post_meta"]   # {_id: channel_id, last_scanned}
@@ -155,18 +156,30 @@ async def _load_cache(chan):
     return _caches[chan]
 
 
-async def _store(msg, chan):
+def _post_data(msg, chan):
     text = msg.caption or msg.text or ""
     norm, first = _norm(text), _first_line(text)
     if not norm:
         return
-    await _idx.update_one(
-        {"_id": f"{chan}:{msg.id}"},
-        {"$set": {"chan": chan, "mid": msg.id, "norm": norm, "first": first}},
-        upsert=True,
-    )
+    return {"chan": chan, "mid": msg.id, "norm": norm, "first": first}
+
+
+async def _store_many(messages, chan):
+    posts = [post for msg in messages if (post := _post_data(msg, chan))]
+    if not posts:
+        return
+    writes = [
+        UpdateOne({"_id": f"{chan}:{post['mid']}"}, {"$set": post}, upsert=True)
+        for post in posts
+    ]
+    await _idx.bulk_write(writes, ordered=False)
     cache = await _load_cache(chan)
-    cache[msg.id] = (norm, first)
+    for post in posts:
+        cache[post["mid"]] = (post["norm"], post["first"])
+
+
+async def _store(msg, chan):
+    await _store_many([msg], chan)
 
 
 async def _forget(chan, mid: int):
@@ -204,8 +217,7 @@ async def _catch_up(bot, chan):
             found = [m for m in msgs if m and not getattr(m, "empty", False)]
             if found:
                 empty_batches = 0
-                for m in found:
-                    await _store(m, chan)
+                await _store_many(found, chan)
                 last = max(last, max(m.id for m in found))
             else:
                 empty_batches += 1
@@ -357,6 +369,7 @@ async def _cleanup_orphans(bot, target_chat, title):
             await bot.delete_messages(target_chat, d["mid"])
         except Exception as e:
             print(f"[POST-FORWARD] orphan delete failed: {e}", flush=True)
+            continue
         await _pending.delete_one({"_id": d["_id"]})
 
 
@@ -439,7 +452,7 @@ async def _send_once(bot, chan, title, target_chat):
         return PostHandle(sent.chat.id, sent.id, key), ""
 
 
-async def send_post_for_title(bot, title, target_chat, user_id=None):
+async def send_post_for_title(bot, title, target_chat, user_id=None, settings=None):
     """
     Return: (PostHandle | None, note_text)
     Ethu nadanthaalum exception veliya poogaadhu -> upload ethaiyum break aagaadhu.
@@ -447,7 +460,9 @@ async def send_post_for_title(bot, title, target_chat, user_id=None):
     """
     if not POST_FORWARD_ENABLED:
         return None, ""
-    if user_id is not None and not await goku_stark.get_autopost(user_id):
+    if settings is None:
+        settings = (await goku_stark.get_user_data(user_id) or {}) if user_id else {}
+    if not settings.get("autopost", True):
         return None, ""          # Settings-la Auto Post OFF
     chan = await get_post_channel()
     if not chan:
@@ -455,7 +470,7 @@ async def send_post_for_title(bot, title, target_chat, user_id=None):
     title = (title or "").strip()
     if not title:
         return None, POSTER_MISSING_TXT
-    once = user_id is not None and await goku_stark.get_post_mode(user_id) == "once"
+    once = settings.get("post_mode") == "once"
     try:
         if once:
             return await asyncio.wait_for(_send_once(bot, chan, title, target_chat), LOOKUP_TIMEOUT)

@@ -133,7 +133,7 @@ If no matching post is found, the upload is **not** blocked — it continues and
 | 🗃️ **Log Channel** | Optional channel for activity logs |
 
 ### 🌐 Web Dashboard
-A stylish **Ultra Status** page served by the bot itself — live bot status, users, uptime, CPU, RAM, disk and network usage. Also keeps **Render / Koyeb** web services awake.
+A stylish **Ultra Status** page served by the bot itself — live bot status, users, uptime, CPU, RAM, disk and network usage. See [Render Free setup and idle behavior](RENDER.md).
 
 ### ⚙️ Settings Panel
 Everything in one inline menu with `/settings`: **Prefix · Suffix · Caption · Audio Language · Auto Post · Post Mode · Dump Channel** (admin) **· Post Channel** (admin) **· Export / Import Settings**.
@@ -159,7 +159,7 @@ Move your whole setup to another account in two steps.
 
 <br/>
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/goku2203/Goku-Rename-Data)
+Follow [Render Free setup](RENDER.md) to deploy your updated branch with the included Docker Blueprint. Free instances can sleep and lose pending jobs.
 
 </details>
 
@@ -223,15 +223,15 @@ python3 bot.py
 | `BOT_TOKEN` | ✅ | Get it from [@BotFather](https://t.me/BotFather) |
 | `ADMIN` | ✅ | Admin user ID(s), separated by a space |
 | `DB_URL` | ✅ | MongoDB URL from [cloud.mongodb.com](https://cloud.mongodb.com) |
-| `DB_NAME` | ➖ | Your MongoDB database name |
-| `FORCE_SUB` | ➖ | Force-sub channel username **without** `@` |
+| `DB_NAME` | ➖ | Keep the existing database name when migrating. Default `Auto_Rename_Bot` |
+| `FORCE_SUB` | ➖ | Optional channel username without `@`. Disabled if empty |
 | `LOG_CHANNEL` | ➖ | Log channel ID (must start with `-100`) |
 | `RKN_PIC` | ➖ | Image URL shown on `/start` |
-| `PORT` | ➖ | Web server port (default `8080`) |
-| `STRING_SESSION` | ➖ | Telegram **Premium** account string session — needed for **4 GB** files |
+| `PORT` | ➖ | Web server port (default `10000`) |
+| `STRING_SESSION` | ➖ | Telegram **Premium** account string session — requires a private `LOG_CHANNEL` for staging large files |
 | `POST_CHANNEL_ID` | ➖ | Optional backup for the Auto Post channel — normally you set it from the bot with `/post_channel` |
 
-> 🎬 **Poster generator:** add your free [TMDB API key](https://www.themoviedb.org/settings/api) in `plugins/poster.py` → `TMDB_API_KEY`.
+> 🎬 **Poster generator:** add your free [TMDB API key](https://www.themoviedb.org/settings/api) as the `TMDB_API_KEY` environment variable.
 
 ---
 
@@ -347,7 +347,7 @@ Goku-Rename-Data/
 
 <div align="center">
 
-### 🕒 Last Updated: `13-11-2026`
+### 🕒 Last Updated: `12-12-2026`
 
 **Made with ❤️ by [Goku Stark](https://t.me/Goku_Stark)**
 

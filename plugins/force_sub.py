@@ -1,52 +1,73 @@
-# pyrogram imports
-from pyrogram import Client, filters, enums 
-from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+import datetime
+import logging
+
+from pyrogram import Client, StopPropagation, enums, filters
 from pyrogram.errors import UserNotParticipant
-from pyrogram import ContinuePropagation # Itha puthusa add pannanum
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-# extra imports
 from config import Config
-from script import script
 from helper.database import goku_stark
-import datetime 
+from script import script
 
-async def not_subscribed(_, client, message):
-    await goku_stark.add_user(client, message)
-    if not Config.FORCE_SUB:
-        return False
+
+async def access_error(client, update):
+    user = await goku_stark.add_user(client, update)
+    status = user.get("ban_status") or {}
+    if status.get("is_banned"):
+        elapsed = datetime.date.today() - datetime.date.fromisoformat(
+            status["banned_on"]
+        )
+        if elapsed.days < status["ban_duration"]:
+            return "You are banned. Please contact the bot admin."
+        await goku_stark.remove_ban(update.from_user.id)
+    if Config.FORCE_SUB and update.from_user.id not in Config.ADMIN:
+        try:
+            member = await client.get_chat_member(Config.FORCE_SUB, update.from_user.id)
+        except UserNotParticipant:
+            return script.FORCE_SUB_TEXT
+        if member.status not in (
+            enums.ChatMemberStatus.MEMBER,
+            enums.ChatMemberStatus.ADMINISTRATOR,
+            enums.ChatMemberStatus.OWNER,
+        ):
+            return script.FORCE_SUB_TEXT
+
+
+async def check_access(client, update, callback=False):
     try:
-        user = await client.get_chat_member(Config.FORCE_SUB, message.from_user.id)
-        return user.status not in [enums.ChatMemberStatus.MEMBER, enums.ChatMemberStatus.ADMINISTRATOR, enums.ChatMemberStatus.OWNER]
-    except UserNotParticipant:
-        return True
-    except Exception as e:
-        print(f"Error checking subscription: {e}")
-        return False
-
-async def handle_banned_user_status(bot, message):
-    await goku_stark.add_user(bot, message)
-     
-    user_id = message.from_user.id
-    ban_status = await goku_stark.get_ban_status(user_id)
-    if ban_status.get("is_banned", False):
-        if ( datetime.date.today() - datetime.date.fromisoformat(ban_status["banned_on"])
-        ).days > ban_status["ban_duration"]:
-            await goku_stark.remove_ban(user_id)
+        error = await access_error(client, update)
+    except Exception:
+        logging.exception("Access check failed")
+        error = "Could not verify access. Please try again later."
+    if not error:
+        return
+    try:
+        if callback:
+            await update.answer(error.strip("*"), show_alert=True)
         else:
-            return await message.reply_text("Sorry Sir,   You are Banned!.. Please Contact - @Techgokul")
-     
-    # Itha REPLACE panniyachu
-    raise ContinuePropagation 
+            markup = None
+            if error == script.FORCE_SUB_TEXT:
+                channel = Config.FORCE_SUB
+                url = (
+                    f"https://t.me/{channel}"
+                    if isinstance(channel, str)
+                    else (await client.get_chat(channel)).invite_link
+                )
+                if url:
+                    markup = InlineKeyboardMarkup(
+                        [[InlineKeyboardButton("Join Update Channel", url=url)]]
+                    )
+            await update.reply_text(error, reply_markup=markup)
+    finally:
+        raise StopPropagation
 
-async def forces_sub(client, message):
-    buttons = [[InlineKeyboardButton(text="  Join Update Channel  ", url=f"https://t.me/{Config.FORCE_SUB}")]]
-    text = script.FORCE_SUB_TEXT
-    try:
-        user = await client.get_chat_member(Config.FORCE_SUB, message.from_user.id)
-        if user.status == enums.ChatMemberStatus.BANNED:
-            return await message.reply_text("S")
-        elif user.status not in [enums.ChatMemberStatus.MEMBER, enums.ChatMemberStatus.ADMINISTRATOR]:
-            return await message.reply_text(text=text, reply_markup=InlineKeyboardMarkup(buttons))
-    except UserNotParticipant:
-        return await message.reply_text(text=text, reply_markup=InlineKeyboardMarkup(buttons))
-    return await message.reply_text(text=text, reply_markup=InlineKeyboardMarkup(buttons))
+
+@Client.on_message(filters.private & filters.incoming, group=-10)
+async def guard_message(client, message):
+    await check_access(client, message)
+
+
+@Client.on_callback_query(group=-10)
+async def guard_callback(client, query):
+    if query.data not in ("cancel_task", "cancel_queue", "close"):
+        await check_access(client, query, callback=True)

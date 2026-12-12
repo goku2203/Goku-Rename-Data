@@ -9,8 +9,9 @@ async def cancel_task_cb(client, query):
     task = ACTIVE_TASKS.get(key)
 
     if task and not task.done():
-        await query.answer("❌ Cancelling...")
         task.cancel()
+        await query.answer("❌ Cancelling...")
+
     else:
         await query.answer("⚠️ Process already finished.")
         await safe_delete(query.message)
@@ -26,8 +27,9 @@ async def cancel_queue_cb(client, query):
 
     task = ACTIVE_TASKS.get(task_key(mine[-1].msg)) if mine else None
     if task and not task.done():
-        await query.answer("❌ Last item queue-la irunthu remove aachu")
         task.cancel()
+        await query.answer("❌ Last item queue-la irunthu remove aachu")
+
     else:
         await query.answer("⚠️ Queue-la edhuvum illa")
 

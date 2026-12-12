@@ -1,5 +1,5 @@
 import re
-import asyncio
+from plugins.post_forward import auto_delete
 from pathlib import Path
 from typing import Dict
 from pyrogram import Client, filters
@@ -165,7 +165,7 @@ class EnhancedAutoRenamer:
           3) appavum 60 mela ponaa -> TITLE mattum vettum
         None return panna -> caller pazhaya (prefix + title + S/E + quality) method use pannum.
         """
-        if not template or "{filename}" in template or "{original}" in template:
+        if not template or template.strip() in ("{filename}", "{original}"):
             return None
         ext = (ext or "").lstrip(".")
 
@@ -216,7 +216,7 @@ class EnhancedAutoRenamer:
         template = re.sub(r"\.+$", "", template) if not info["extension"] else template
         return self._normalize_output_name(template)
 
-@Client.on_message(filters.command(["autorename", "setformat"]))
+@Client.on_message(filters.private & filters.command(["autorename", "setformat"]))
 async def set_format_command(client: Client, message: Message):
     user_id = message.from_user.id
     
@@ -272,24 +272,14 @@ async def set_format_command(client: Client, message: Message):
             reply_markup=InlineKeyboardMarkup(buttons)
         )
         
-        await asyncio.sleep(600) # User padikka 600 seconds time
-        try:
-            await message.delete() # User command delete aagum
-            await msg.delete() # Bot message delete aagum
-        except:
-            pass
+        auto_delete(message, msg, delay=600)
         return
     
     format_template = " ".join(message.command[1:])
     await goku_stark.add_user_format_template(user_id, format_template)
     msg = await message.reply_text(f"✅ Format set successfully!\n\n`{format_template}`")
     
-    await asyncio.sleep(15) # Success aana message 15 seconds-la delete aagum
-    try:
-        await message.delete()
-        await msg.delete()
-    except:
-        pass
+    auto_delete(message, msg, delay=15)
 
 @Client.on_callback_query(filters.regex(r"^format_"))
 async def format_callback(client, callback_query):
@@ -314,9 +304,10 @@ async def format_callback(client, callback_query):
 @Client.on_message(filters.private & filters.command("viewformat"))
 async def view_format_cmd(client, message):
     user_id = message.from_user.id
-    current_format = await goku_stark.get_format_template(user_id)
-    prefix = await goku_stark.get_prefix(user_id)
-    suffix = await goku_stark.get_suffix(user_id)
+    user = await goku_stark.get_user_data(user_id) or {}
+    current_format = user.get("format_template")
+    prefix = user.get("prefix")
+    suffix = user.get("suffix")
     
     text = "**📊 Yᴏᴜʀ Cᴜʀʀᴇɴᴛ Aᴜᴛᴏ-Rᴇɴᴀᴍᴇ Sᴇᴛᴛɪɴɢꜱ:**\n\n"
     text += f"**👉 Fᴏʀᴍᴀᴛ:** `{current_format if current_format else '{filename}'}`\n"
@@ -325,9 +316,4 @@ async def view_format_cmd(client, message):
     
     msg = await message.reply_text(text)
     
-    await asyncio.sleep(15)
-    try:
-        await message.delete()
-        await msg.delete()
-    except:
-        pass
+    auto_delete(message, msg, delay=15)

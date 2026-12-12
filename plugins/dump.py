@@ -1,4 +1,4 @@
-import asyncio
+from plugins.post_forward import auto_delete
 from pyrogram import Client, filters
 from helper.database import goku_stark
 
@@ -26,12 +26,7 @@ async def add_dump(client, message):
             )
 
     # Auto Delete Both Messages after 10 Seconds
-    await asyncio.sleep(10)
-    try:
-        await message.delete()
-        await rkn.delete()
-    except:
-        pass
+    auto_delete(message, rkn, delay=10)
 
 @Client.on_message(filters.private & filters.command(["del_dump", "delete_dump"]))
 async def delete_dump(client, message):
@@ -50,12 +45,7 @@ async def delete_dump(client, message):
         )
 
     # Auto Delete Both Messages after 10 Seconds
-    await asyncio.sleep(10)
-    try:
-        await message.delete()
-        await rkn.delete()
-    except:
-        pass
+    auto_delete(message, rkn, delay=10)
 
 @Client.on_message(filters.private & filters.command(["see_dump", "view_dump"]))
 async def see_dump(client, message):
@@ -75,9 +65,4 @@ async def see_dump(client, message):
         )
         
     # Auto Delete Both Messages after 10 Seconds
-    await asyncio.sleep(10)
-    try:
-        await message.delete()
-        await rkn.delete()
-    except:
-        pass
+    auto_delete(message, rkn, delay=10)

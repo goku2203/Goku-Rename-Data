@@ -28,7 +28,7 @@ async def get_stats(bot, message):
     )
 
 # bot logs process 
-@Client.on_message(filters.command('logs') & filters.user(Config.ADMIN))
+@Client.on_message(filters.private & filters.command('logs') & filters.user(Config.ADMIN))
 async def log_file(b, m):
     try:
         await m.reply_document('BotLog.txt')
@@ -53,13 +53,10 @@ async def restart_bot(b, m):
             success += 1
         except InputUserDeactivated:
             deactivated +=1
-            await goku_stark.delete_user(user['_id'])
         except UserIsBlocked:
             blocked +=1
-            await goku_stark.delete_user(user['_id'])
         except Exception as e:
             failed += 1
-            await goku_stark.delete_user(user['_id'])
             print(e)
             pass
         try:
@@ -144,7 +141,7 @@ async def _banned_users(_, m: Message):
     banned_usr_count = 0
     text = ''
     async for banned_user in all_banned_users:
-        user_id = banned_user['id']
+        user_id = banned_user['_id']
         ban_duration = banned_user['ban_status']['ban_duration']
         banned_on = banned_user['ban_status']['banned_on']
         ban_reason = banned_user['ban_status']['ban_reason']
@@ -163,7 +160,11 @@ async def _banned_users(_, m: Message):
      
 @Client.on_message(filters.command("broadcast") & filters.user(Config.ADMIN) & filters.reply)
 async def broadcast_handler(bot: Client, m: Message):
-    await bot.send_message(Config.LOG_CHANNEL, f"{m.from_user.mention} or {m.from_user.id} Iꜱ ꜱᴛᴀʀᴛᴇᴅ ᴛʜᴇ Bʀᴏᴀᴅᴄᴀꜱᴛ......")
+    if Config.LOG_CHANNEL:
+        try:
+            await bot.send_message(Config.LOG_CHANNEL, f"Broadcast started by {m.from_user.id}")
+        except Exception:
+            logger.warning("Could not post to LOG_CHANNEL")
     all_users = await goku_stark.get_all_users()
     broadcast_msg = m.reply_to_message
     sts_msg = await m.reply_text("Bʀᴏᴀᴅᴄᴀꜱᴛ Sᴛᴀʀᴛᴇᴅ..!") 
@@ -178,8 +179,6 @@ async def broadcast_handler(bot: Client, m: Message):
            success += 1
         else:
            failed += 1
-        if sts == 400:
-           await goku_stark.delete_user(user['_id'])
         done += 1
         if not done % 20:
            await sts_msg.edit(f"Bʀᴏᴀᴅᴄᴀꜱᴛ Iɴ Pʀᴏɢʀᴇꜱꜱ: \nTᴏᴛᴀʟ Uꜱᴇʀꜱ {total_users} \nCᴏᴍᴩʟᴇᴛᴇᴅ: {done} / {total_users}\nSᴜᴄᴄᴇꜱꜱ: {success}\nFᴀɪʟᴇᴅ: {failed}")
@@ -187,22 +186,14 @@ async def broadcast_handler(bot: Client, m: Message):
     await sts_msg.edit(f"Bʀᴏᴀᴅᴄᴀꜱᴛ Cᴏᴍᴩʟᴇᴛᴇᴅ: \nCᴏᴍᴩʟᴇᴛᴇᴅ Iɴ `{completed_in}`.\n\nTᴏᴛᴀʟ Uꜱᴇʀꜱ {total_users}\nCᴏᴍᴩʟᴇᴛᴇᴅ: {done} / {total_users}\nSᴜᴄᴄᴇꜱꜱ: {success}\nFᴀɪʟᴇᴅ: {failed}")
            
 async def send_msg(user_id, message):
-    try:
-        await message.copy(chat_id=int(user_id))
-        return 200
-    except FloodWait as e:
-        await asyncio.sleep(e.value)
-        return send_msg(user_id, message)
-    except InputUserDeactivated:
-        logger.info(f"{user_id} : Dᴇᴀᴄᴛɪᴠᴀᴛᴇᴅ")
-        return 400
-    except UserIsBlocked:
-        logger.info(f"{user_id} : Bʟᴏᴄᴋᴇᴅ Tʜᴇ Bᴏᴛ")
-        return 400
-    except PeerIdInvalid:
-        logger.info(f"{user_id} : Uꜱᴇʀ Iᴅ Iɴᴠᴀʟɪᴅ")
-        return 400
-    except Exception as e:
-        logger.error(f"{user_id} : {e}")
-        return 500
- 
+    while True:
+        try:
+            await message.copy(chat_id=int(user_id))
+            return 200
+        except FloodWait as exc:
+            await asyncio.sleep(exc.value)
+        except (InputUserDeactivated, UserIsBlocked, PeerIdInvalid):
+            return 400
+        except Exception:
+            logger.exception("Broadcast delivery failed")
+            return 500

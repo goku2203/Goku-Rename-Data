@@ -142,22 +142,22 @@ async def start(client, message):
         ]
     ]
     user = message.from_user
-    await goku_stark.add_user(client, message)
     if Config.RKN_PIC:
-        await message.reply_photo(
-            Config.RKN_PIC,
-            caption=script.START_TXT.format(user.mention),
-            reply_markup=InlineKeyboardMarkup(start_button)
-        )
-    else:
-        await message.reply_text(
-            text=script.START_TXT.format(user.mention),
-            reply_markup=InlineKeyboardMarkup(start_button),
-            disable_web_page_preview=True
-        )
+        try:
+            return await message.reply_photo(
+                Config.RKN_PIC, caption=script.START_TXT.format(user.mention),
+                reply_markup=InlineKeyboardMarkup(start_button)
+            )
+        except Exception:
+            pass
+    await message.reply_text(
+        text=script.START_TXT.format(user.mention),
+        reply_markup=InlineKeyboardMarkup(start_button),
+        disable_web_page_preview=True
+    )
 
 
-@Client.on_callback_query()
+@Client.on_callback_query(filters.regex(r"^(start|help|about|status_data|status_refresh|thumbnail|caption|upload#(document|audio|video)|close)$"))
 async def cb_handler(client, query: CallbackQuery):
     data = query.data
     if data == "start":
@@ -242,6 +242,7 @@ async def cb_handler(client, query: CallbackQuery):
         )
 
     elif data.startswith("upload"):
+        await query.answer()
         await upload_doc(client, query)
 
     elif data == "close":

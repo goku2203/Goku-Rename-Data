@@ -37,6 +37,7 @@ if AUTO_DELETE_SECONDS >= 3600:
 else:
     AUTO_DELETE_TEXT = f"{AUTO_DELETE_SECONDS // 60} minutes"
 
+RENDER_LOCK = asyncio.Lock()
 WAITING = {}          # State to wait for user's watermark name (inline & menu)
 IMG_CACHE = {}        # Image bytes cache for faster loading
 BACKDROP_CACHE = {}   # Cache for TMDB backdrops list
@@ -63,8 +64,11 @@ async def get_bytes(url):
         return IMG_CACHE[url]
     async with aiohttp.ClientSession() as session:
         async with session.get(url) as resp:
+            resp.raise_for_status()
             data = await resp.read()
-    if len(IMG_CACHE) >= 15:
+    if len(data) > 8 * 1024**2:
+        return data
+    while len(IMG_CACHE) >= 15 or sum(map(len, IMG_CACHE.values())) + len(data) > 24 * 1024**2:
         IMG_CACHE.pop(next(iter(IMG_CACHE)))
     IMG_CACHE[url] = data
     return data
@@ -128,10 +132,10 @@ async def get_info(media_type, tmdb_id):
             "type": "TV Series" if is_tv else "Movie",
         }
     except Exception:
-        info = {"title": "", "year": "", "rating": "", "genres": [], "type": ""}
+        return {"title": "", "year": "", "rating": "", "genres": [], "type": ""}
     if len(INFO_CACHE) >= 50:
         INFO_CACHE.pop(next(iter(INFO_CACHE)))
-        INFO_CACHE[key] = info
+    INFO_CACHE[key] = info
     return info
 
 async def get_scale(user_id):
@@ -208,8 +212,15 @@ def draw_watermark(img, layer, text, scale):
     ty = y0 + (h - th) // 2 - bbox[1]
     text_shadow(layer, (tx, ty), text, font, fill=(255, 255, 255, 255), shadow_color=(0, 0, 0, 200))
 
+def poster_image(data):
+    with Image.open(io.BytesIO(data)) as source:
+        source.draft("RGB", (1920, 1080))
+        source.thumbnail((1920, 1920))
+        return ImageOps.exif_transpose(source).convert("RGBA")
+
+
 def build_poster(img_bytes, text, scale, out_path, style=0, info=None):
-    img = Image.open(io.BytesIO(img_bytes)).convert("RGBA")
+    img = poster_image(img_bytes)
     b = img.width / 1920
     layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
 
@@ -227,9 +238,10 @@ async def render(user_id, tmdb_id, media_type, idx, st=0):
         return None
     idx = idx % len(backdrops)
     img_bytes = await get_bytes(f"https://image.tmdb.org/t/p/original{backdrops[idx]}")
-    text = await get_wm_text(user_id)
-    scale = await get_scale(user_id)
-    info = await get_info(media_type, tmdb_id)
+    text, scale, info = await asyncio.gather(
+        get_wm_text(user_id), get_scale(user_id), get_info(media_type, tmdb_id)
+    )
+    info = info.copy()
     
     # If title logo design is chosen (Design 7), fetch TMDB logo bytes
     if (st == 7) and info and not info.get("logo_bytes"):
@@ -239,7 +251,8 @@ async def render(user_id, tmdb_id, media_type, idx, st=0):
 
     out_path = f"poster_{user_id}_{int(time.time() * 1000)}.jpg"
     loop = asyncio.get_running_loop()
-    await loop.run_in_executor(None, build_poster, img_bytes, text, scale, out_path, st, info)
+    async with RENDER_LOCK:
+        await loop.run_in_executor(None, build_poster, img_bytes, text, scale, out_path, st, info)
     return out_path, idx, len(backdrops), text, scale, info
 
 
@@ -530,6 +543,8 @@ async def poster_cmd(client, message):
 
     query = message.text.split(" ", 1)[1].strip()
     user_id = message.from_user.id
+    if len(SEARCH_CACHE) >= 500:
+        SEARCH_CACHE.pop(next(iter(SEARCH_CACHE)))
     SEARCH_CACHE[user_id] = query
     process_msg = await message.reply_text("`🔍 Searching TMDB...`", quote=True)
 
@@ -1045,7 +1060,7 @@ def _text_logo(title):
 
 def build_logo_poster(img_bytes, logo_bytes, title, text, scale, pos, out_path):
     """Title logo at chosen position (top / bottom / bottom_left) + glass watermark."""
-    img = ImageOps.exif_transpose(Image.open(io.BytesIO(img_bytes))).convert("RGBA")
+    img = poster_image(img_bytes)
     b = img.width / 1920
     margin = int(48 * b)
 
@@ -1085,15 +1100,17 @@ def build_logo_poster(img_bytes, logo_bytes, title, text, scale, pos, out_path):
 
 
 async def _compose_logo(user_id, tmdb_id, media_type, img_bytes, pos):
-    text = await get_wm_text(user_id)
-    scale = await get_scale(user_id)
-    info = await get_info(media_type, tmdb_id)
+    text, scale, info = await asyncio.gather(
+        get_wm_text(user_id), get_scale(user_id), get_info(media_type, tmdb_id)
+    )
+    info = info.copy()
     logo_bytes = await get_logo(media_type, tmdb_id, "original")
     out_path = f"logo_{user_id}_{int(time.time() * 1000)}.jpg"
     loop = asyncio.get_running_loop()
-    await loop.run_in_executor(
-        None, build_logo_poster, img_bytes, logo_bytes, info.get("title", ""), text, scale, pos, out_path
-    )
+    async with RENDER_LOCK:
+        await loop.run_in_executor(
+            None, build_logo_poster, img_bytes, logo_bytes, info.get("title", ""), text, scale, pos, out_path
+        )
     return out_path, text, scale, info, bool(logo_bytes)
 
 
