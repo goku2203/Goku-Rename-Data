@@ -175,4 +175,6 @@ if __name__ == "__main__":
     )
     logging.getLogger("pyrogram").setLevel(logging.WARNING)
     # Pyrofork binds clients to the current event loop at construction time.
-    asyncio.get_event_loop().run_until_complete(main())
+    # Drain remaining background tasks and async generators after clients stop.
+    with asyncio.Runner(loop_factory=asyncio.get_event_loop) as runner:
+        runner.run(main())
